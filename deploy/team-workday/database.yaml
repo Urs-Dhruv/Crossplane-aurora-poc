@@ -17,3 +17,5 @@ spec:
     engineVersion: "16.15"
     minCapacity: 0         # 0 = pause when idle (cheapest)
     maxCapacity: 2         # max size in ACU (1-4 allowed)
+  writeConnectionSecretToRef:
+    name: workday-db-conn  # Secret with endpoint, port, reader_endpoint, ...
