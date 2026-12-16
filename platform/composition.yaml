@@ -1,0 +1,189 @@
+# Composition: maps each PostgresDatabase claim to 5 AWS resources.
+# This is a TEMPLATE - 03-install-platform.sh fills in ${...} values from
+# generated.env and applies rendered/composition.yaml.
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: aurora-serverless-poc
+  labels:
+    provider: aws
+    engine: aurora-postgresql
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.com/v1alpha1
+    kind: XPostgresDatabase
+  writeConnectionSecretsToNamespace: crossplane-system
+  mode: Pipeline
+  pipeline:
+    - step: patch-and-transform
+      functionRef:
+        name: function-patch-and-transform
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+
+          # 1. Security group for the database
+          - name: db-security-group
+            base:
+              apiVersion: ec2.aws.upbound.io/v1beta1
+              kind: SecurityGroup
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  vpcId: ${VPC_ID}
+                  description: Aurora access managed by Crossplane
+                  tags:
+                    project: ${PROJECT_TAG}
+                    managed-by: crossplane
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.labels[crossplane.io/claim-name]
+                toFieldPath: spec.forProvider.tags.Name
+                transforms:
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: "%s-aurora-sg"
+
+          # 2. Ingress: TCP 5432 only from the EC2 (k3s) server's security group
+          - name: db-ingress-from-ec2
+            base:
+              apiVersion: ec2.aws.upbound.io/v1beta1
+              kind: SecurityGroupIngressRule
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  ipProtocol: tcp
+                  fromPort: 5432
+                  toPort: 5432
+                  referencedSecurityGroupId: ${EC2_SG_ID}
+                  description: PostgreSQL from the k3s server
+                  securityGroupIdSelector:
+                    matchControllerRef: true
+                  tags:
+                    project: ${PROJECT_TAG}
+
+          # 3. DB subnet group over all default-VPC subnets (>= 2 AZs)
+          - name: db-subnet-group
+            base:
+              apiVersion: rds.aws.upbound.io/v1beta1
+              kind: SubnetGroup
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  description: Aurora subnets managed by Crossplane
+                  subnetIds: ${SUBNET_IDS_YAML}
+                  tags:
+                    project: ${PROJECT_TAG}
+
+          # 4. Aurora PostgreSQL Serverless v2 cluster
+          - name: aurora-cluster
+            base:
+              apiVersion: rds.aws.upbound.io/v1beta1
+              kind: Cluster
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  engine: aurora-postgresql
+                  engineMode: provisioned          # Serverless v2 uses "provisioned"
+                  engineVersion: "${AURORA_ENGINE_VERSION}"
+                  masterUsername: pgadmin
+                  autoGeneratePassword: true
+                  masterPasswordSecretRef:
+                    key: password
+                    name: PATCHED
+                    namespace: PATCHED
+                  serverlessv2ScalingConfiguration:
+                    - minCapacity: 0
+                      maxCapacity: 2
+                      secondsUntilAutoPause: 600
+                  storageEncrypted: true
+                  backupRetentionPeriod: 1
+                  deletionProtection: false
+                  skipFinalSnapshot: true
+                  applyImmediately: true
+                  dbSubnetGroupNameSelector:
+                    matchControllerRef: true
+                  vpcSecurityGroupIdSelector:
+                    matchControllerRef: true
+                  tags:
+                    project: ${PROJECT_TAG}
+                writeConnectionSecretToRef:
+                  namespace: crossplane-system
+                  name: PATCHED
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.engineVersion
+                toFieldPath: spec.forProvider.engineVersion
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.minCapacity
+                toFieldPath: spec.forProvider.serverlessv2ScalingConfiguration[0].minCapacity
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.maxCapacity
+                toFieldPath: spec.forProvider.serverlessv2ScalingConfiguration[0].maxCapacity
+              # Generated password -> Secret <claim>-master-password in the claim's namespace
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.labels[crossplane.io/claim-namespace]
+                toFieldPath: spec.forProvider.masterPasswordSecretRef.namespace
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.labels[crossplane.io/claim-name]
+                toFieldPath: spec.forProvider.masterPasswordSecretRef.name
+                transforms:
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: "%s-master-password"
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.uid
+                toFieldPath: spec.writeConnectionSecretToRef.name
+                transforms:
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: "%s-aurora-cluster"
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.labels[crossplane.io/claim-name]
+                toFieldPath: spec.forProvider.tags.Name
+              # Writer endpoint shown in `kubectl get postgresdatabase`
+              - type: ToCompositeFieldPath
+                fromFieldPath: status.atProvider.endpoint
+                toFieldPath: status.endpoint
+            connectionDetails:
+              - name: endpoint
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: endpoint
+              - name: reader_endpoint
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: reader_endpoint
+              - name: port
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: port
+              - name: master_username
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: master_username
+              - name: attribute.master_password
+                type: FromConnectionSecretKey
+                fromConnectionSecretKey: attribute.master_password
+
+          # 5. One Serverless v2 writer instance
+          - name: aurora-writer
+            base:
+              apiVersion: rds.aws.upbound.io/v1beta1
+              kind: ClusterInstance
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  engine: aurora-postgresql
+                  engineVersion: "${AURORA_ENGINE_VERSION}"
+                  instanceClass: db.serverless
+                  publiclyAccessible: false
+                  applyImmediately: true
+                  clusterIdentifierSelector:
+                    matchControllerRef: true
+                  tags:
+                    project: ${PROJECT_TAG}
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.engineVersion
+                toFieldPath: spec.forProvider.engineVersion

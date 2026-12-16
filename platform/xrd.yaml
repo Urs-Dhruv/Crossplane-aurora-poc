@@ -1,0 +1,66 @@
+# XRD: defines the PostgresDatabase API (claim) and XPostgresDatabase (composite).
+# Crossplane v1-style XRD with claims - still supported in Crossplane 2.x.
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata:
+  name: xpostgresdatabases.platform.example.com
+spec:
+  group: platform.example.com
+  names:
+    kind: XPostgresDatabase
+    plural: xpostgresdatabases
+  claimNames:
+    kind: PostgresDatabase
+    plural: postgresdatabases
+  defaultCompositionRef:
+    name: aurora-serverless-poc
+  # Keys copied into the claim's connection Secret (<name>-conn)
+  connectionSecretKeys:
+    - endpoint
+    - reader_endpoint
+    - port
+    - master_username
+    - attribute.master_password
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      additionalPrinterColumns:
+        - name: ENDPOINT
+          type: string
+          jsonPath: .status.endpoint
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                parameters:
+                  type: object
+                  description: Database settings a developer may change.
+                  properties:
+                    engineVersion:
+                      type: string
+                      description: Aurora PostgreSQL engine version.
+                      default: "16.15"
+                    minCapacity:
+                      type: number
+                      description: Minimum ACU. 0 = auto-pause when idle (cheapest).
+                      minimum: 0
+                      maximum: 4
+                      default: 0
+                    maxCapacity:
+                      type: number
+                      description: Maximum ACU (1-4 allowed in this POC).
+                      minimum: 1
+                      maximum: 4
+                      default: 2
+              required:
+                - parameters
+            status:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  description: Writer endpoint of the Aurora cluster.

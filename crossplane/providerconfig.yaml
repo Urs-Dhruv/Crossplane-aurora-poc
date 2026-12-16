@@ -1,0 +1,13 @@
+# Tells the (cluster-scoped) AWS managed resources to authenticate with the
+# access key stored in Secret crossplane-system/aws-creds (key: creds, INI format).
+apiVersion: aws.upbound.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: default
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: crossplane-system
+      name: aws-creds
+      key: creds
