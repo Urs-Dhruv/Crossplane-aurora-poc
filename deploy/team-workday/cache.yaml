@@ -11,7 +11,7 @@ spec:
   compositionRef:
     name: elasticache-redis-poc
   parameters:
-    size: medium            # small = cache.t4g.micro, medium = cache.t4g.small
+    size: small            # small = cache.t4g.micro, medium = cache.t4g.small
     engineVersion: "7.1"
   writeConnectionSecretToRef:
     name: workday-cache-conn   # Secret with endpoint, port
