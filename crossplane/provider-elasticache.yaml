@@ -1,0 +1,8 @@
+# Crossplane provider for ElastiCache (same family/version as the RDS and EC2 providers).
+# Rendered by 05-install-elasticache.sh.
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-aws-elasticache
+spec:
+  package: ${PROVIDER_REGISTRY}/provider-aws-elasticache:${PROVIDER_AWS_VERSION}

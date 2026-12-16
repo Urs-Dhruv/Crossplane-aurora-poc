@@ -1,0 +1,55 @@
+# XRD: defines the RedisCache API (claim) and XRedisCache (composite).
+# Same Crossplane v1-style XRD with claims as the PostgresDatabase API.
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata:
+  name: xrediscaches.platform.example.com
+spec:
+  group: platform.example.com
+  names:
+    kind: XRedisCache
+    plural: xrediscaches
+  claimNames:
+    kind: RedisCache
+    plural: rediscaches
+  defaultCompositionRef:
+    name: elasticache-redis-poc
+  # Keys copied into the claim's connection Secret (<name>-conn)
+  connectionSecretKeys:
+    - endpoint
+    - port
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      additionalPrinterColumns:
+        - name: ENDPOINT
+          type: string
+          jsonPath: .status.endpoint
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                parameters:
+                  type: object
+                  description: Cache settings a developer may change.
+                  properties:
+                    size:
+                      type: string
+                      description: small = cache.t4g.micro, medium = cache.t4g.small
+                      enum: ["small", "medium"]
+                      default: small
+                    engineVersion:
+                      type: string
+                      description: Redis engine version.
+                      default: "7.1"
+              required:
+                - parameters
+            status:
+              type: object
+              properties:
+                endpoint:
+                  type: string

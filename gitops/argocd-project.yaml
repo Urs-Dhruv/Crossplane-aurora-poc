@@ -1,0 +1,20 @@
+# Argo CD project: limits what Git can create.
+# Only this repo, only namespace team-workday, only the two request types.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: team-workday
+  namespace: argocd
+spec:
+  description: Infrastructure requests for team-workday (Aurora, ElastiCache)
+  sourceRepos:
+    - https://github.com/Urs-Dhruv/crossplane-aurora-poc.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: team-workday
+  clusterResourceWhitelist: []          # nothing cluster-wide
+  namespaceResourceWhitelist:
+    - group: platform.example.com
+      kind: PostgresDatabase
+    - group: platform.example.com
+      kind: RedisCache

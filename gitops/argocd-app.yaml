@@ -1,0 +1,22 @@
+# Argo CD application: watches deploy/team-workday on the main branch and
+# applies it to the cluster. Checks GitHub about every 3 minutes.
+#   selfHeal: true  -> manual changes in the cluster are put back to match Git
+#   prune: false    -> deleting a file in Git does NOT delete the AWS resource
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: team-workday-infra
+  namespace: argocd
+spec:
+  project: team-workday
+  source:
+    repoURL: https://github.com/Urs-Dhruv/crossplane-aurora-poc.git
+    targetRevision: main
+    path: deploy/team-workday
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-workday
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true

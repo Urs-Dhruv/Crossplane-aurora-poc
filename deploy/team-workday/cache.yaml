@@ -1,0 +1,17 @@
+# Developer request for a Redis cache (ElastiCache).
+# Argo CD applies everything in deploy/team-workday/ to the cluster.
+# Change only the parameters. Deleting this file does NOT delete the cache
+# (auto-prune is off); ask DevOps to delete it.
+apiVersion: platform.example.com/v1alpha1
+kind: RedisCache
+metadata:
+  name: workday-cache
+  namespace: team-workday
+spec:
+  compositionRef:
+    name: elasticache-redis-poc
+  parameters:
+    size: small            # small = cache.t4g.micro, medium = cache.t4g.small
+    engineVersion: "7.1"
+  writeConnectionSecretToRef:
+    name: workday-cache-conn   # Secret with endpoint, port

@@ -1,0 +1,43 @@
+# Optional: kubectl read access for the developer (Avinash) in team-workday.
+# With GitOps, developers change infrastructure through Git, so this role is
+# READ-ONLY for the requests plus the connection Secrets they need.
+# Contains no credentials - safe to keep in the public repo.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: avinash
+  namespace: team-workday
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aurora-db-only
+  namespace: team-workday
+rules:
+  - apiGroups: ["platform.example.com"]
+    resources: ["postgresdatabases", "rediscaches"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - workday-db-conn
+      - workday-db-master-password
+      - workday-cache-conn
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: avinash-aurora-db-only
+  namespace: team-workday
+subjects:
+  - kind: ServiceAccount
+    name: avinash
+    namespace: team-workday
+roleRef:
+  kind: Role
+  name: aurora-db-only
+  apiGroup: rbac.authorization.k8s.io

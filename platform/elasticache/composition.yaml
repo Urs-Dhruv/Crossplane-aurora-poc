@@ -1,0 +1,128 @@
+# Composition: maps each RedisCache claim to 4 AWS resources.
+# This is a TEMPLATE - 05-install-elasticache.sh fills in ${...} values from
+# generated.env and applies rendered/elasticache-composition.yaml.
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: elasticache-redis-poc
+  labels:
+    provider: aws
+    engine: redis
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.com/v1alpha1
+    kind: XRedisCache
+  writeConnectionSecretsToNamespace: crossplane-system
+  mode: Pipeline
+  pipeline:
+    - step: patch-and-transform
+      functionRef:
+        name: function-patch-and-transform
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+
+          # 1. Security group for the cache
+          - name: cache-security-group
+            base:
+              apiVersion: ec2.aws.upbound.io/v1beta1
+              kind: SecurityGroup
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  vpcId: ${VPC_ID}
+                  description: ElastiCache access managed by Crossplane
+                  tags:
+                    project: ${PROJECT_TAG}
+                    managed-by: crossplane
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.labels[crossplane.io/claim-name]
+                toFieldPath: spec.forProvider.tags.Name
+                transforms:
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: "%s-cache-sg"
+
+          # 2. Ingress: TCP 6379 only from the EC2 (k3s) server's security group
+          - name: cache-ingress-from-ec2
+            base:
+              apiVersion: ec2.aws.upbound.io/v1beta1
+              kind: SecurityGroupIngressRule
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  ipProtocol: tcp
+                  fromPort: 6379
+                  toPort: 6379
+                  referencedSecurityGroupId: ${EC2_SG_ID}
+                  description: Redis from the k3s server
+                  securityGroupIdSelector:
+                    matchControllerRef: true
+                  tags:
+                    project: ${PROJECT_TAG}
+
+          # 3. Cache subnet group over the VPC subnets
+          - name: cache-subnet-group
+            base:
+              apiVersion: elasticache.aws.upbound.io/v1beta1
+              kind: SubnetGroup
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  description: ElastiCache subnets managed by Crossplane
+                  subnetIds: ${SUBNET_IDS_YAML}
+                  tags:
+                    project: ${PROJECT_TAG}
+
+          # 4. Redis replication group with one node (no replica, no failover)
+          - name: redis
+            base:
+              apiVersion: elasticache.aws.upbound.io/v1beta1
+              kind: ReplicationGroup
+              spec:
+                forProvider:
+                  region: ${AWS_REGION}
+                  description: Redis managed by Crossplane
+                  engine: redis
+                  engineVersion: "7.1"
+                  nodeType: cache.t4g.micro
+                  numCacheClusters: 1
+                  port: 6379
+                  automaticFailoverEnabled: false
+                  transitEncryptionEnabled: false
+                  applyImmediately: true
+                  subnetGroupNameSelector:
+                    matchControllerRef: true
+                  securityGroupIdSelector:
+                    matchControllerRef: true
+                  tags:
+                    project: ${PROJECT_TAG}
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.engineVersion
+                toFieldPath: spec.forProvider.engineVersion
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.size
+                toFieldPath: spec.forProvider.nodeType
+                transforms:
+                  - type: map
+                    map:
+                      small: cache.t4g.micro
+                      medium: cache.t4g.small
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.labels[crossplane.io/claim-name]
+                toFieldPath: spec.forProvider.tags.Name
+              # Primary endpoint shown in `kubectl get rediscache`
+              - type: ToCompositeFieldPath
+                fromFieldPath: status.atProvider.primaryEndpointAddress
+                toFieldPath: status.endpoint
+            connectionDetails:
+              - name: endpoint
+                type: FromFieldPath
+                fromFieldPath: status.atProvider.primaryEndpointAddress
+              - name: port
+                type: FromValue
+                value: "6379"

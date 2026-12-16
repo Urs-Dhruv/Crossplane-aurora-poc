@@ -1,0 +1,19 @@
+# Developer request for the Aurora PostgreSQL database.
+# Argo CD applies everything in deploy/team-workday/ to the cluster.
+# Change only the parameters. Deleting this file does NOT delete the database
+# (auto-prune is off); ask DevOps to delete it.
+#
+# This matches the workday-db claim already running on the POC server.
+# Secrets: workday-db-conn (endpoint, port) and workday-db-master-password (password).
+apiVersion: platform.example.com/v1alpha1
+kind: PostgresDatabase
+metadata:
+  name: workday-db
+  namespace: team-workday
+spec:
+  compositionRef:
+    name: aurora-serverless-poc
+  parameters:
+    engineVersion: "16.15"
+    minCapacity: 0         # 0 = pause when idle (cheapest)
+    maxCapacity: 2         # max size in ACU (1-4 allowed)
